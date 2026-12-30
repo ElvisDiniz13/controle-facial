@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Controle facial</title>
+<style>
+:root{color-scheme:dark;--fundo:#00352e;--painel:#00463c;--escuro:#001f1a;--claro:#e6f5c8;--coral:#ff6f59}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--fundo);color:#fff;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px 16px 40px;display:grid;gap:24px;grid-template-columns:minmax(0,1fr) 320px}
+header,#galeria{grid-column:1/-1}
+h1{font-size:34px;line-height:1.1;margin:0 0 4px}h2{font-size:20px;margin:0 0 12px}p{margin:0}
+#visor{position:relative;aspect-ratio:16/9;background:var(--escuro);border-radius:12px;overflow:hidden;display:grid;place-items:center}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#visor button{position:relative}
+#instrucao{position:absolute;inset:auto 0 0;padding:20px;background:#001f1ae6;text-align:center;font-size:26px;font-weight:600;line-height:1.25}
+#instrucao progress{display:block;width:100%;height:10px;margin-top:12px;accent-color:var(--claro)}
+#gestos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;list-style:none;margin:12px 0 0;padding:0}
+#gestos li{background:var(--painel);border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.35}
+#gestos b{display:block;font-size:15px}
+#gestos .ativo{background:var(--claro);color:var(--fundo)}
+aside{display:flex;flex-direction:column;gap:16px}
+#estado{font-size:18px;font-weight:600;color:var(--claro);min-height:54px}#estado.erro{color:var(--coral)}
+label{display:block;font-size:15px}label b{float:right}
+input{width:100%;height:32px;accent-color:var(--claro)}
+select{width:100%;min-height:44px;margin-top:6px;padding:0 10px;font:inherit;color:#fff;background:var(--painel);border:1px solid var(--claro);border-radius:8px}
+button{font:600 16px "Segoe UI",system-ui,sans-serif;min-height:44px;padding:0 20px;border:0;border-radius:8px;background:var(--painel);color:#fff;cursor:pointer}
+fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}legend{padding:0;margin-bottom:6px;font-size:15px}
+fieldset label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:8px;background:var(--painel);font-weight:600;cursor:pointer}
+fieldset input{width:18px;height:18px;margin:0}fieldset label:has(:checked){background:var(--claro);color:var(--fundo)}fieldset label:has(:checked) input{accent-color:var(--fundo)}
+#tela{position:fixed;inset:0;z-index:9;background:var(--escuro)}
+#tela p{position:absolute;inset:30% 0 auto;text-align:center;font-size:24px;padding:0 20px}
+#ponto{position:absolute;width:36px;height:36px;margin:-18px;border-radius:50%;background:var(--coral);border:12px solid var(--claro);transition:left .4s,top .4s}
+button.forte{background:var(--claro);color:var(--fundo)}
+#controlar{min-height:60px;font-size:18px}#controlar[aria-pressed=true]{background:var(--coral);color:#2b0700}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+#fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:12px}
+#fotos img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block}
+#pasta{overflow-wrap:anywhere;opacity:.8;font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}#gestos{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Controle facial</h1><p>Mova o mouse com a cabeça ou com o olhar e clique piscando. Pode deixar esta página atrás das outras janelas.</p></header>
+  <div>
+    <div id="visor">
+      <video id="video" muted playsinline></video>
+      <button id="ligar" class="forte">Ligar câmera</button>
+      <div id="instrucao" role="alert" hidden><span id="textoInstrucao"></span><progress id="progresso" max="1" value="0"></progress></div>
+    </div>
+    <ul id="gestos">
+      <li data-estado="direito"><b>Olho direito</b>Botão esquerdo. Mantenha fechado e mova a cabeça para arrastar.</li>
+      <li data-estado="esquerdo"><b>Olho esquerdo</b>Botão direito.</li>
+      <li data-estado="ambos"><b>Dois olhos, duas vezes</b>Print da tela onde está o mouse.</li>
+      <li data-estado="pausa"><b>Dois olhos por 2,5 s</b>Pausa ou retoma o mouse.</li>
+    </ul>
+  </div>
+  <aside>
+    <p id="estado" role="status">Câmera desligada</p>
+    <button id="controlar" class="forte" aria-pressed="false" disabled>Controlar o mouse</button>
+    <fieldset><legend>Mover o mouse com</legend>
+      <label><input type="radio" name="modo" id="modoCabeca" value="cabeca" checked>Cabeça</label>
+      <label><input type="radio" name="modo" id="modoOlhar" value="olhar">Olhos</label>
+    </fieldset>
+    <button id="calibrarOlhar" disabled hidden>Calibrar olhar</button>
+    <button id="calibrar" disabled>Calibrar piscadas</button>
+    <button id="print">Print da tela agora</button>
+    <label id="rotuloSens">Sensibilidade da cabeça <b id="vSens"></b><input id="sens" type="range" min="0.3" max="3" step="0.1" value="1"></label>
+    <label>Tempo para clicar <b id="vConfirmar"></b><input id="confirmar" type="range" min="80" max="600" step="10" value="150"></label>
+    <label>Intervalo da piscada dupla <b id="vIntervalo"></b><input id="intervalo" type="range" min="300" max="1500" step="50" value="700"></label>
+    <label>Câmera<select id="camera" disabled><option value="">Ligue para escolher</option></select></label>
+    <button id="desligar" disabled>Desligar câmera</button>
+  </aside>
+  <section id="galeria"><h2 id="tituloFotos">Prints salvos</h2><p id="pasta"></p><div id="fotos"></div></section>
+</main>
+<div id="tela" hidden><p id="textoTela"></p><div id="ponto"></div></div>
+<script type="module">
+import { Gestos, Ponteiro, OLHOS_PADRAO, classificar, bemFechados, mediana, conflito } from "./gestos.mjs";
+import { PonteiroOlhar, medirOlhar, calibrarOlhar, estimar } from "./olhar.mjs";
+
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODELO = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const NARIZ = 1;
+const $ = (id) => document.getElementById(id);
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const guardar = (chave, valor) => { try { localStorage[chave] = JSON.stringify(valor); } catch {} };
+const lembrar = (chave) => { try { return JSON.parse(localStorage[chave]); } catch { return null; } };
+
+const video = $("video"), gestos = new Gestos(), ponteiro = new Ponteiro(), ponteiroOlhar = new PonteiroOlhar();
+const quadro = new OffscreenCanvas(640, 360), pincel = quadro.getContext("2d");
+let exemplos = lembrar("olhos") ?? OLHOS_PADRAO;
+let olhar = lembrar("olhar"); // { media, pesos, erro, monitor: [esquerda, topo, largura, altura] }
+let modo = olhar && lembrar("modo") === "olhar" ? "olhar" : "cabeca", coletaOlhar = null;
+let rosto = null, fluxo = null, sessao = 0, controlando = false, calibrando = null, avisoAte = 0;
+
+// ---- mensagens ----
+function dizer(texto, { erro = false, segurar = 0 } = {}) {
+  avisoAte = performance.now() + segurar;
+  $("estado").textContent = texto;
+  $("estado").classList.toggle("erro", erro);
+}
+function rotina(texto) { // não apaga um aviso recente
+  if (performance.now() >= avisoAte && $("estado").textContent !== texto) dizer(texto);
+}
+function acender(estado) {
+  for (const li of $("gestos").children) li.classList.toggle("ativo", li.dataset.estado === estado);
+}
+
+// ---- comandos para o mouse ----
+let fila = [], enviando = false;
+async function comandar(...comandos) {
+  for (const c of comandos) {
+    const ultimo = fila.at(-1);
+    if (c[0] === "m" && ultimo?.[0] === "m") { ultimo[1] += c[1]; ultimo[2] += c[2]; }
+    else fila.push([...c]);
+  }
+  if (enviando) return;
+  enviando = true;
+  try {
+    while (fila.length) {
+      const lote = fila;
+      fila = [];
+      const r = await fetch("/api/controle", { method: "POST", body: JSON.stringify(lote) });
+      if (!r.ok) throw new Error((await r.json()).erro);
+    }
+  } catch (e) {
+    console.error(e);
+    fila = [];
+    controlar(false);
+    dizer("O controle do mouse parou. Confira se a janela do servidor está aberta.", { erro: true, segurar: 6000 });
+  } finally { enviando = false; }
+}
+
+function controlar(ligado) {
+  if (controlando === ligado) return;
+  controlando = ligado;
+  $("controlar").setAttribute("aria-pressed", ligado);
+  $("controlar").textContent = ligado ? "Pausar o mouse" : "Controlar o mouse";
+  if (!ligado) comandar(["u", "l"], ["u", "r"]);
+  zerarPonteiros();
+}
+function zerarPonteiros() { ponteiro.zerar(); ponteiroOlhar.zerar(); }
+const naTela = ([x, y]) => {
+  const [esquerda, topo, largura, altura] = olhar.monitor;
+  return ["a", Math.round(esquerda + x * (largura - 1)), Math.round(topo + y * (altura - 1))];
+};
+
+// ---- um quadro da câmera ----
+function analisar(imagem, largura, altura) {
+  quadro.height = Math.round(quadro.width * altura / largura);
+  pincel.drawImage(imagem, 0, 0, quadro.width, quadro.height);
+  const agora = performance.now();
+  const r = rosto.detectForVideo(quadro, agora);
+  const formas = r.faceBlendshapes?.[0]?.categories;
+  if (!formas) {
+    executar(gestos.perder());
+    zerarPonteiros();
+    acender(null);
+    return rotina("Nenhum rosto na imagem");
+  }
+  const valor = (nome) => formas.find((f) => f.categoryName === nome)?.score ?? 0;
+  tratar([valor("eyeBlinkLeft"), valor("eyeBlinkRight")], r.faceLandmarks[0], valor, quadro.height / quadro.width, agora);
+}
+
+function tratar(olhos, pontos, valor, proporcao, agora) {
+  if (calibrando) return void calibrando.push(olhos);
+  const estado = classificar(olhos, exemplos);
+  if (coletaOlhar) {
+    if (estado === "aberto") coletaOlhar.push(medirOlhar(pontos, valor, proporcao));
+    return;
+  }
+  acender(estado);
+  const eventos = gestos.atualizar(estado, bemFechados(olhos, exemplos), agora);
+  executar(eventos);
+  // Com um botão apertado manda até movimento zero, para o servidor saber que a página está viva.
+  if (modo === "olhar") {
+    // Com um olho fechado a medida do olhar não vale: o ponteiro fica parado.
+    const destino = ponteiroOlhar.mover(estimar(olhar, medirOlhar(pontos, valor, proporcao)), agora, estado !== "aberto");
+    if (controlando && destino) comandar(naTela(destino));
+    else if (controlando && gestos.apertado) comandar(["m", 0, 0]);
+  } else {
+    const nariz = pontos[NARIZ];
+    const [dx, dy] = ponteiro.mover(nariz.x, nariz.y * proporcao, agora, gestos.parado);
+    if (controlando && (dx || dy || gestos.apertado)) comandar(["m", dx, dy]);
+  }
+  rotina(controlando ? `Mouse controlado ${modo === "olhar" ? "pelo olhar" : "pela cabeça"}` : "Mouse pausado: feche os olhos por 2,5 s ou use o botão");
+}
+
+function executar(eventos) {
+  for (const { tipo, botao } of eventos) {
+    if (tipo === "apertar") {
+      // Volta ao ponto em que o ponteiro estava antes de o olho começar a fechar.
+      let volta;
+      if (modo === "olhar") {
+        const antes = ponteiroOlhar.antesDe(gestos.desde);
+        volta = antes ? naTela(antes) : ["m", 0, 0];
+      } else volta = ["m", ...ponteiro.desfazer(gestos.desde)];
+      if (controlando) comandar(volta, ["d", botao]);
+      dizer(botao === "l" ? "Botão esquerdo" : "Botão direito", { segurar: 500 });
+    } else if (tipo === "soltar") {
+      if (controlando) comandar(["u", botao]);
+    } else if (tipo === "piscada") dizer("Uma piscada…", { segurar: gestos.intervalo });
+    else if (tipo === "print") tirarPrint();
+    else if (tipo === "pausa") {
+      controlar(!controlando);
+      comandar(["bipe", controlando ? 1200 : 500]);
+      dizer(controlando ? "Mouse ligado" : "Mouse pausado", { segurar: 1500 });
+    }
+  }
+}
+
+// ---- calibração ----
+let audio = null;
+function bipe(hz) {
+  audio ??= new AudioContext();
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = hz; g.gain.value = 0.15;
+  o.connect(g).connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + 0.18);
+}
+
+const FASES = [
+  ["aberto", "Olhos abertos: olhe para os quatro cantos da tela"],
+  ["direito", "Feche só o olho DIREITO até o bipe"],
+  ["esquerdo", "Feche só o olho ESQUERDO até o bipe"],
+  ["ambos", "Feche os DOIS olhos até o bipe"],
+];
+const NOMES = { aberto: "olhos abertos", direito: "olho direito fechado", esquerdo: "olho esquerdo fechado", ambos: "dois olhos fechados" };
+
+async function calibrar() {
+  if (calibrando || coletaOlhar || !fluxo) return;
+  const minha = sessao, novos = {};
+  controlar(false);
+  travar(true);
+  $("instrucao").hidden = false;
+  try {
+    for (const [nome, texto] of FASES) {
+      $("textoInstrucao").textContent = texto;
+      calibrando = [];
+      for (let i = 0; i < 40; i++) { // 2 s para a pessoa se preparar, 2 s medindo
+        if (i === 20) calibrando = [];
+        $("progresso").value = i / 40;
+        await espera(100);
+        if (sessao !== minha) return;
+      }
+      if (calibrando.length < 8) throw new Error("Não vi seu rosto o tempo todo. Melhore a luz e tente de novo.");
+      novos[nome] = mediana(calibrando);
+      bipe(880);
+    }
+    const iguais = conflito(novos);
+    if (iguais) throw new Error(`Não consegui diferenciar ${NOMES[iguais[0]]} de ${NOMES[iguais[1]]}. Tente de novo fechando o olho com mais força.`);
+    exemplos = novos;
+    guardar("olhos", novos);
+    dizer("Calibração pronta. Agora ligue o controle do mouse.", { segurar: 4000 });
+  } catch (e) {
+    dizer(e.message, { erro: true, segurar: 8000 });
+  } finally {
+    calibrando = null;
+    gestos.perder();
+    zerarPonteiros();
+    $("instrucao").hidden = true;
+    travar(!fluxo);
+  }
+}
+function travar(sim) {
+  for (const id of ["calibrar", "calibrarOlhar", "controlar", "modoCabeca", "modoOlhar"]) $(id).disabled = sim;
+}
+
+// ---- mover com a cabeça ou com o olhar ----
+function usarModo(novo) {
+  modo = novo;
+  guardar("modo", modo);
+  mostrarModo();
+  zerarPonteiros();
+}
+function mostrarModo() {
+  $("modoCabeca").checked = modo === "cabeca";
+  $("modoOlhar").checked = modo === "olhar";
+  $("calibrarOlhar").hidden = modo !== "olhar";
+  $("rotuloSens").hidden = modo === "olhar";
+}
+
+const PONTOS = [0.5, 0.06, 0.94].flatMap((y) => [0.5, 0.05, 0.95].map((x) => [x, y]));
+
+async function calibrarOOlhar() {
+  if (calibrando || coletaOlhar || !fluxo) return;
+  const minha = sessao, amostras = [];
+  const cancelado = () => sessao !== minha || !document.fullscreenElement;
+  controlar(false);
+  travar(true);
+  coletaOlhar = [];
+  try {
+    $("tela").hidden = false;
+    $("textoTela").textContent = "Deixe a cabeça parada e siga o ponto só com os olhos. Esc cancela.";
+    [$("ponto").style.left, $("ponto").style.top] = ["50%", "50%"];
+    await $("tela").requestFullscreen().catch(() => { throw new Error("O navegador não abriu a tela cheia. Clique na página e tente de novo."); });
+    const r = await fetch("/api/monitor", { method: "POST" });
+    const monitor = await r.json();
+    if (!r.ok) throw new Error(monitor.erro);
+    await espera(3000);
+    $("textoTela").textContent = "";
+    for (const [x, y] of PONTOS) {
+      [$("ponto").style.left, $("ponto").style.top] = [x * 100 + "%", y * 100 + "%"];
+      await espera(1100); // tempo para o olhar chegar
+      coletaOlhar = [];
+      await espera(1000);
+      if (cancelado()) throw new Error("Calibração do olhar cancelada.");
+      if (coletaOlhar.length < 6) throw new Error("Não vi bem os seus olhos. Melhore a luz, tire reflexos dos óculos e tente de novo.");
+      amostras.push({ alvo: [x, y], medidas: coletaOlhar });
+      coletaOlhar = []; // o que vier durante a troca de ponto não entra na medida deste
+    }
+    const novo = calibrarOlhar(amostras);
+    const erro = Math.round(novo.erro * 100);
+    if (!(novo.erro < 0.3)) throw new Error("A câmera não conseguiu acompanhar o seu olhar. Chegue mais perto, melhore a luz e tente de novo.");
+    olhar = { ...novo, monitor };
+    guardar("olhar", olhar);
+    usarModo("olhar");
+    bipe(880);
+    dizer(`Olhar calibrado, com erro médio de ${erro}% da tela.`, { segurar: 6000 });
+  } catch (e) {
+    console.error(e);
+    mostrarModo();
+    dizer(e.message, { erro: true, segurar: 8000 });
+  } finally {
+    coletaOlhar = null;
+    $("tela").hidden = true;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    gestos.perder();
+    zerarPonteiros();
+    travar(!fluxo);
+  }
+}
+
+// ---- câmera ----
+const abrir = (deviceId) => navigator.mediaDevices.getUserMedia({
+  video: { deviceId: deviceId && { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  audio: false,
+});
+const listarCameras = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+
+// Ordem: a escolhida antes, a integrada do notebook, qualquer uma que não seja infravermelha, celular ou virtual.
+function preferida(cameras) {
+  let salva = null;
+  try { salva = localStorage.camera; } catch {}
+  const infravermelha = /\bIR\b|infrared|infraverm/i;
+  return cameras.find((c) => c.deviceId === salva)
+    ?? cameras.find((c) => /integrated|integrad|built-?in/i.test(c.label) && !infravermelha.test(c.label))
+    ?? cameras.find((c) => !infravermelha.test(c.label) && !/phone|celular|android|galaxy|virtual/i.test(c.label))
+    ?? cameras[0];
+}
+
+async function abrirPreferida() {
+  let cameras = await listarCameras();
+  if (!cameras.some((c) => c.label)) {
+    // O navegador só revela os nomes das câmeras depois da permissão.
+    (await abrir()).getTracks().forEach((t) => t.stop());
+    cameras = await listarCameras();
+  }
+  const escolhida = preferida(cameras);
+  $("camera").replaceChildren(...cameras.map((c, i) =>
+    new Option(c.label || `Câmera ${i + 1}`, c.deviceId, false, c === escolhida)));
+  return abrir(escolhida?.deviceId);
+}
+
+async function carregarModelo() {
+  if (rosto) return;
+  dizer("Carregando detector de rosto…");
+  const { FaceLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
+  const arquivos = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+  const criar = (delegate) => FaceLandmarker.createFromOptions(arquivos, {
+    baseOptions: { modelAssetPath: MODELO, delegate },
+    runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true,
+  });
+  rosto = await criar("GPU").catch(() => criar("CPU"));
+}
+
+// Lê os quadros direto da câmera: o elemento <video> pode parar quando a página fica escondida.
+async function lerQuadros(trilha, minha) {
+  if (!self.MediaStreamTrackProcessor) throw new Error("Use o Chrome ou o Edge atualizados.");
+  const leitor = new MediaStreamTrackProcessor({ track: trilha, maxBufferSize: 1 }).readable.getReader();
+  while (sessao === minha) {
+    const { value: imagem, done } = await leitor.read();
+    if (done) break;
+    try { if (sessao === minha) analisar(imagem, imagem.displayWidth, imagem.displayHeight); }
+    finally { imagem.close(); }
+  }
+  leitor.cancel().catch(() => {});
+}
+
+const ERROS = {
+  NotAllowedError: "Acesso à câmera negado. Libere a câmera no cadeado da barra de endereço e nas configurações de privacidade do Windows.",
+  NotFoundError: "Nenhuma câmera encontrada.",
+  NotReadableError: "A câmera está em uso por outro programa. Feche-o e tente de novo.",
+};
+
+async function ligar() {
+  const minha = ++sessao;
+  $("ligar").disabled = $("camera").disabled = true;
+  try {
+    dizer("Aguardando permissão da câmera…");
+    fluxo = await abrirPreferida();
+    const [trilha] = fluxo.getVideoTracks();
+    trilha.onended = () => { desligar(); dizer("A câmera foi desconectada.", { erro: true }); };
+    video.srcObject = fluxo;
+    video.play().catch(() => {});
+    $("ligar").hidden = true;
+    $("desligar").disabled = false;
+    await carregarModelo();
+    if (sessao !== minha) return;
+    gestos.perder();
+    zerarPonteiros();
+    $("camera").disabled = false;
+    travar(false);
+    const leitura = lerQuadros(trilha, minha);
+    if (!lembrar("olhos")) calibrar();
+    await leitura;
+  } catch (e) {
+    console.error(e);
+    if (sessao !== minha) return;
+    desligar();
+    dizer(ERROS[e.name] ?? "Não foi possível iniciar o detector (ele precisa de internet): " + (e.message ?? e), { erro: true });
+  }
+}
+
+function desligar() {
+  sessao++;
+  controlar(false);
+  fluxo?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  fluxo = null; video.srcObject = null;
+  $("ligar").hidden = $("ligar").disabled = false;
+  $("desligar").disabled = true;
+  travar(true);
+  $("camera").disabled = !$("camera").value;
+  acender(null);
+  dizer("Câmera desligada");
+}
+
+// ---- prints ----
+async function tirarPrint() {
+  try {
+    const r = await fetch("/api/prints", { method: "POST" });
+    const dados = await r.json();
+    if (!r.ok) throw new Error(dados.erro);
+    comandar(["bipe", 1800]);
+    dizer("Print salvo", { segurar: 2000 });
+    await listar();
+  } catch (e) {
+    console.error(e);
+    dizer("O print não foi salvo: " + e.message, { erro: true, segurar: 6000 });
+  }
+}
+
+async function listar() {
+  const { pasta, total, nomes } = await (await fetch("/api/prints")).json();
+  $("tituloFotos").textContent = `Prints salvos (${total})`;
+  $("pasta").textContent = pasta;
+  $("fotos").replaceChildren(...nomes.map((nome) => {
+    const a = document.createElement("a"), img = document.createElement("img");
+    a.href = img.src = "/prints/" + nome; a.target = "_blank"; img.alt = a.title = nome;
+    a.append(img);
+    return a;
+  }));
+}
+
+// ---- ajustes ----
+function ajustar() {
+  ponteiro.sensibilidade = +$("sens").value;
+  gestos.confirmar = +$("confirmar").value;
+  gestos.intervalo = +$("intervalo").value;
+  $("vSens").textContent = ponteiro.sensibilidade.toFixed(1).replace(".", ",") + "×";
+  $("vConfirmar").textContent = gestos.confirmar + " ms";
+  $("vIntervalo").textContent = gestos.intervalo + " ms";
+}
+const CONTROLES = ["sens", "confirmar", "intervalo"];
+const salvos = lembrar("controles") ?? {};
+for (const id of CONTROLES) {
+  if (salvos[id]) $(id).value = salvos[id];
+  $(id).oninput = () => {
+    ajustar();
+    guardar("controles", Object.fromEntries(CONTROLES.map((c) => [c, $(c).value])));
+  };
+}
+ajustar();
+
+$("ligar").onclick = ligar;
+$("desligar").onclick = desligar;
+$("calibrar").onclick = calibrar;
+$("calibrarOlhar").onclick = calibrarOOlhar;
+$("modoCabeca").onchange = () => { controlar(false); usarModo("cabeca"); };
+$("modoOlhar").onchange = () => {
+  controlar(false);
+  if (olhar) usarModo("olhar"); else calibrarOOlhar();
+};
+travar(true);
+mostrarModo();
+$("controlar").onclick = () => controlar(!controlando);
+$("print").onclick = tirarPrint;
+$("camera").onchange = () => {
+  try { localStorage.camera = $("camera").value; } catch {}
+  desligar();
+  ligar();
+};
+addEventListener("pagehide", () => navigator.sendBeacon("/api/controle", '[["u","l"],["u","r"]]'));
+listar().catch(console.error);
+// Depois da primeira vez, a câmera liga sozinha: não é preciso usar as mãos para começar.
+navigator.permissions.query({ name: "camera" }).then((p) => { if (p.state === "granted") ligar(); }).catch(() => {});
+</script>
+</body>
+</html>
